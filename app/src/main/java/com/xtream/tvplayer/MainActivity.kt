@@ -16,13 +16,17 @@ import android.view.*
 import android.widget.*
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.dispose
 import coil.load
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
@@ -618,7 +622,7 @@ class MainActivity : AppCompatActivity() {
         rowServer.requestFocus()
     }
 
-    // ==================== 3. FLIXTRA TV INTERFACE (EXACT MATCH TO IMAGE) ====================
+    // ==================== 3. FLIXTRA TV INTERFACE ====================
 
     private fun openMediaScreen(mode: String) {
         if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
@@ -649,7 +653,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
         }
 
-        // FLIXTRA TV Logo Badge
         val logoBadge = TextView(this).apply {
             text = "  FLIXTRA TV  "
             setTextColor(Color.WHITE)
@@ -663,7 +666,6 @@ class MainActivity : AppCompatActivity() {
         }
         topHeader.addView(logoBadge)
 
-        // Channel Count Pill
         val countBadge = TextView(this).apply {
             text = "0"
             setTextColor(Color.WHITE)
@@ -683,7 +685,6 @@ class MainActivity : AppCompatActivity() {
         }
         topHeader.addView(countBadge)
 
-        // Navigation Tabs (TV EN DIRECT, FILMS, SÉRIES, FAVORIS)
         fun addNavTab(label: String, isActive: Boolean, onClick: () -> Unit): TextView {
             val tv = TextView(this).apply {
                 text = label
@@ -712,12 +713,10 @@ class MainActivity : AppCompatActivity() {
         addNavTab("SÉRIES", mode == "SERIES") { if (mode != "SERIES") openMediaScreen("SERIES") }
         addNavTab("FAVORIS", false) { openFavoritesAction?.invoke() }
 
-        // Spacer
         topHeader.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         })
 
-        // 4 Color Shortcuts in Top Bar (exact match to image)
         fun addColorPill(colorHex: String, label: String, onClick: () -> Unit) {
             val pill = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -749,7 +748,6 @@ class MainActivity : AppCompatActivity() {
         addColorPill("#FDD835", "Favoris") { openFavoritesAction?.invoke() }
         addColorPill("#1E88E5", "Menu / Listes") { showConfigScreen() }
 
-        // Direct Badge + Clock
         val directBadge = TextView(this).apply {
             text = "● Direct"
             setTextColor(Color.parseColor("#44E878"))
@@ -786,23 +784,21 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        // LEFT PANEL (42%): Exactly 10 Channel Cards Visible
-        var rowHeightPx = dp(52)
+        var rowHeightPx = dp(54)
         val listView = ListView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             divider = ColorDrawable(Color.TRANSPARENT)
             dividerHeight = dp(4)
             isVerticalScrollBarEnabled = false
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.42f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.44f).apply {
                 marginEnd = dp(10)
             }
         }
         mainSplit.addView(listView)
 
-        // RIGHT PANEL (58%): Large Video Preview + 4 EPG Cards
         val rightPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.58f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.56f)
         }
 
         val previewFrame = FrameLayout(this).apply {
@@ -826,7 +822,6 @@ class MainActivity : AppCompatActivity() {
         previewFrame.addView(playerView)
         rightPanel.addView(previewFrame)
 
-        // 4 EPG Info Cards matching the reference image
         val epgContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.37f)
@@ -921,7 +916,7 @@ class MainActivity : AppCompatActivity() {
                 listView.visibility = View.VISIBLE
                 epgContainer.visibility = View.VISIBLE
                 mainSplit.setPadding(dp(10), dp(4), dp(10), dp(8))
-                rightPanel.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.58f)
+                rightPanel.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.56f)
                 previewFrame.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.63f).apply {
                     bottomMargin = dp(8)
                 }
@@ -942,22 +937,22 @@ class MainActivity : AppCompatActivity() {
                 val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(4), dp(12), dp(4))
+                    setPadding(dp(10), dp(2), dp(10), dp(2))
 
                     addView(TextView(this@MainActivity).apply {
                         tag = "num"
-                        textSize = 17f
+                        textSize = 19f
                         typeface = Typeface.DEFAULT_BOLD
-                        layoutParams = LinearLayout.LayoutParams(dp(36), LinearLayout.LayoutParams.WRAP_CONTENT)
+                        layoutParams = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT)
                     })
                     addView(ImageView(this@MainActivity).apply {
                         tag = "icon"
                         scaleType = ImageView.ScaleType.FIT_CENTER
-                        layoutParams = LinearLayout.LayoutParams(dp(50), dp(30)).apply { marginEnd = dp(10) }
+                        layoutParams = LinearLayout.LayoutParams(dp(76), dp(40)).apply { marginEnd = dp(10) }
                     })
                     addView(TextView(this@MainActivity).apply {
                         tag = "name"
-                        textSize = 17f
+                        textSize = 21f
                         typeface = Typeface.DEFAULT_BOLD
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -966,7 +961,7 @@ class MainActivity : AppCompatActivity() {
                     addView(TextView(this@MainActivity).apply {
                         tag = "fav"
                         text = " ★"
-                        textSize = 17f
+                        textSize = 19f
                         setTextColor(Color.parseColor("#FFD600"))
                         visibility = View.GONE
                     })
@@ -980,7 +975,11 @@ class MainActivity : AppCompatActivity() {
                 val nameTv = row.findViewWithTag<TextView>("name")
                 val favTv = row.findViewWithTag<TextView>("fav")
 
-                iconIv.layoutParams = LinearLayout.LayoutParams(dp(52), (rowHeightPx - dp(12)).coerceAtLeast(dp(26))).apply {
+                iconIv.dispose()
+                iconIv.setImageDrawable(null)
+
+                val iconH = (rowHeightPx - dp(6)).coerceAtLeast(dp(34))
+                iconIv.layoutParams = LinearLayout.LayoutParams(dp(76), iconH).apply {
                     marginEnd = dp(10)
                 }
 
@@ -998,9 +997,14 @@ class MainActivity : AppCompatActivity() {
 
                     if (piconsEnabled && ch.icon.isNotBlank()) {
                         iconIv.visibility = View.VISIBLE
-                        iconIv.load(ch.icon) { crossfade(false) }
+                        iconIv.load(ch.icon) {
+                            crossfade(false)
+                            placeholder(ColorDrawable(Color.TRANSPARENT))
+                            error(ColorDrawable(Color.TRANSPARENT))
+                            fallback(ColorDrawable(Color.TRANSPARENT))
+                        }
                     } else {
-                        iconIv.visibility = View.GONE
+                        iconIv.visibility = View.INVISIBLE
                     }
                 }
 
@@ -1028,12 +1032,11 @@ class MainActivity : AppCompatActivity() {
         }
         listView.adapter = adapter
 
-        // Force EXACTLY 10 channels visible on screen
         listView.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
             val h = bottom - top
             if (h > 100) {
                 val target = (h - dp(40)) / 10
-                if (target != rowHeightPx && target > dp(28)) {
+                if (target != rowHeightPx && target > dp(32)) {
                     rowHeightPx = target
                     adapter.notifyDataSetChanged()
                 }
@@ -1096,6 +1099,9 @@ class MainActivity : AppCompatActivity() {
                 listView.requestFocus()
                 return
             }
+
+            channels.clear()
+            adapter.notifyDataSetChanged()
 
             scope.launch(Dispatchers.IO) {
                 val action = when (mode) {
@@ -1200,7 +1206,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Long press OK: Delete Category (if in Categories) OR Toggle Favorite (if in Channels)
         listView.setOnItemLongClickListener { _, _, pos, _ ->
             if (showingCategories) {
                 promptDeleteCategory(pos)
@@ -1214,7 +1219,6 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
-        // D-Pad Left -> CATEGORIES | D-Pad Right -> Toggle Favorite OR Delete Category
         listView.setOnKeyListener { _, keyCode, event ->
             if (event.action == KeyEvent.ACTION_DOWN) {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && !showingCategories) {
@@ -1237,7 +1241,6 @@ class MainActivity : AppCompatActivity() {
             false
         }
 
-        // Load Categories (filtered by deleted categories, with Favorites at index 0)
         scope.launch(Dispatchers.IO) {
             val action = when (mode) {
                 "MOVIE" -> "get_vod_categories"
@@ -1274,7 +1277,7 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    // ==================== XTREAM API & EXOPLAYER ====================
+    // ==================== XTREAM API & EXOPLAYER (AUDIO FIX INCLUDED) ====================
 
     private fun initPlayer() {
         releasePlayer()
@@ -1284,9 +1287,25 @@ class MainActivity : AppCompatActivity() {
             .setReadTimeoutMs(20000)
             .setUserAgent("IPTVSmartersPlayer")
 
-        exoPlayer = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
+
+        exoPlayer = ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setAudioAttributes(audioAttributes, true)
+            .build()
+
+        exoPlayer?.trackSelectionParameters = exoPlayer!!.trackSelectionParameters
+            .buildUpon()
+            .setExceedAudioConstraintsIfNecessary(true)
+            .build()
+
         playerView?.player = exoPlayer
     }
 
