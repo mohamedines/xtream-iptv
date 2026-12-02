@@ -28,6 +28,7 @@ import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.TimeUnit
@@ -41,7 +42,7 @@ class MainActivity : AppCompatActivity() {
     private val scope = MainScope()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -64,13 +65,15 @@ class MainActivity : AppCompatActivity() {
     private var categories = mutableListOf<Category>()
     private var currentCatIndex = 0
     private var channels = mutableListOf<Channel>()
+    private var allStreamsCache = mutableListOf<Channel>()
     private var selectedListIndex = -1
     private var playingChannelId = ""
     private var showingCategories = false
 
-    // Callbacks for Back button
+    // Callbacks
     private var exitFullscreenAction: (() -> Unit)? = null
     private var showCategoriesInListAction: (() -> Unit)? = null
+    private var openSearchAction: (() -> Unit)? = null
 
     // Clock handler
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -137,6 +140,54 @@ class MainActivity : AppCompatActivity() {
             .putBoolean("picons_$serverSlot", piconsEnabled)
             .putBoolean("epg_$serverSlot", epgEnabled)
             .apply()
+    }
+
+    // ==================== FAVORITES STORAGE ====================
+
+    private fun getFavorites(mode: String): MutableList<Channel> {
+        val prefs = getSharedPreferences("xtream_favs", Context.MODE_PRIVATE)
+        val raw = prefs.getString("fav_$mode", "[]") ?: "[]"
+        val list = mutableListOf<Channel>()
+        try {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                list.add(Channel(i + 1, o.optString("id"), o.optString("name"), o.optString("icon"), o.optString("ext", "ts")))
+            }
+        } catch (_: Exception) {}
+        return list
+    }
+
+    private fun saveFavorites(mode: String, list: List<Channel>) {
+        val arr = JSONArray()
+        list.forEach { ch ->
+            arr.put(JSONObject().apply {
+                put("id", ch.id)
+                put("name", ch.name)
+                put("icon", ch.icon)
+                put("ext", ch.ext)
+            })
+        }
+        getSharedPreferences("xtream_favs", Context.MODE_PRIVATE)
+            .edit().putString("fav_$mode", arr.toString()).apply()
+    }
+
+    private fun isFavorite(mode: String, id: String): Boolean {
+        return getFavorites(mode).any { it.id == id }
+    }
+
+    private fun toggleFavorite(mode: String, ch: Channel): Boolean {
+        val list = getFavorites(mode)
+        val existing = list.indexOfFirst { it.id == ch.id }
+        val added = if (existing >= 0) {
+            list.removeAt(existing)
+            false
+        } else {
+            list.add(ch)
+            true
+        }
+        saveFavorites(mode, list)
+        return added
     }
 
     // ==================== CUSTOM BACKGROUNDS & ICONS ====================
@@ -554,7 +605,7 @@ class MainActivity : AppCompatActivity() {
         rowServer.requestFocus()
     }
 
-    // ==================== 3. LIVE TV / MOVIE / SERIES (15 ITEMS, BLACK BG, BIG PREVIEW, BACK->CATEGORIES) ====================
+    // ==================== 3. MEDIA SCREEN (15 ITEMS, BLACK BG, 16:9 PREVIEW, 4-COLOR BAR, FAVS & SEARCH) ====================
 
     private fun openMediaScreen(mode: String) {
         if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
@@ -565,14 +616,21 @@ class MainActivity : AppCompatActivity() {
         currentScreen = mode
         isFullscreen = false
         showingCategories = false
+        allStreamsCache.clear()
         rootContainer.removeAllViews()
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val outerRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
         }
 
-        // LEFT PANEL (55%): Black Background, exactly 15 rows visible
+        val mainSplit = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.BLACK)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        // LEFT PANEL (55%): Black Background, 15 rows
         val leftPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -590,7 +648,7 @@ class MainActivity : AppCompatActivity() {
         }
         leftPanel.addView(groupHeader)
 
-        var rowHeightPx = dp(40)
+        var rowHeightPx = dp(38)
         val listView = ListView(this).apply {
             setBackgroundColor(Color.BLACK)
             divider = ColorDrawable(Color.parseColor("#2A2A2A"))
@@ -600,13 +658,12 @@ class MainActivity : AppCompatActivity() {
         }
         leftPanel.addView(listView)
 
-        // Vertical divider between left & right panels
         val vDivider = View(this).apply {
             setBackgroundColor(Color.parseColor("#2A2A2A"))
             layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT)
         }
 
-        // RIGHT PANEL (45%): Black Background + Larger Preview Screen
+        // RIGHT PANEL (45%): Status bar + Strict 16:9 Preview + Channel Info
         val rightPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.BLACK)
@@ -616,21 +673,36 @@ class MainActivity : AppCompatActivity() {
         val statusBar = createStatusBar()
         rightPanel.addView(statusBar)
 
-        // Larger Preview Screen matching the red box
+        // Strict 16:9 Preview Box
         val previewFrame = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.BLACK)
                 setStroke(dp(2), Color.parseColor("#888888"))
             }
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.62f)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
             lp.setMargins(dp(8), dp(2), dp(8), dp(8))
             layoutParams = lp
             isClickable = true
         }
 
+        // Enforce exact 16:9 height based on actual width
+        previewFrame.addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
+            if (!isFullscreen) {
+                val w = right - left
+                val targetH = (w * 9) / 16
+                if (w > 100 && v.layoutParams.height != targetH) {
+                    v.post {
+                        val lp = v.layoutParams
+                        lp.height = targetH
+                        v.layoutParams = lp
+                    }
+                }
+            }
+        }
+
         playerView = PlayerView(this).apply {
             useController = false
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
             )
@@ -645,38 +717,70 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(12), dp(4), dp(12), dp(8))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.38f)
+            setPadding(dp(12), dp(6), dp(12), dp(4))
         }
         rightPanel.addView(activeTitleTv)
 
-        val footer = LinearLayout(this).apply {
+        val hintTv = TextView(this).apply {
+            text = "◄ Catégories   |   ► Favoris ★"
+            setTextColor(Color.parseColor("#888888"))
+            textSize = 13f
+            setPadding(dp(12), dp(2), dp(12), dp(8))
+        }
+        rightPanel.addView(hintTv)
+
+        mainSplit.addView(leftPanel)
+        mainSplit.addView(vDivider)
+        mainSplit.addView(rightPanel)
+
+        // BOTTOM 4-COLOR SHORTCUT BAR
+        val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#121212"))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            isClickable = true
-            setOnClickListener { showConfigScreen() }
+            setBackgroundColor(Color.parseColor("#111318"))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
         }
-        val dot = TextView(this).apply {
-            text = "● "
-            setTextColor(Color.parseColor("#22D43B"))
-            textSize = 18f
-        }
-        val cfgTxt = TextView(this).apply {
-            text = "Configuration"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        footer.addView(dot)
-        footer.addView(cfgTxt)
-        rightPanel.addView(footer)
 
-        root.addView(leftPanel)
-        root.addView(vDivider)
-        root.addView(rightPanel)
-        rootContainer.addView(root)
+        fun addColorShortcut(colorHex: String, label: String, onClick: () -> Unit) {
+            val btn = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(14), dp(4), dp(14), dp(4))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            }
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(colorHex))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(8) }
+            }
+            val tv = TextView(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                textSize = 15f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            btn.addView(dot)
+            btn.addView(tv)
+            btn.setOnFocusChangeListener { _, hasFocus ->
+                btn.setBackgroundColor(if (hasFocus) Color.parseColor("#2A3548") else Color.TRANSPARENT)
+            }
+            btn.setOnClickListener { onClick() }
+            bottomBar.addView(btn)
+        }
+
+        addColorShortcut("#E53935", "MOVIE") { openMediaScreen("MOVIE") }
+        addColorShortcut("#43A047", "SERIES") { openMediaScreen("SERIES") }
+        addColorShortcut("#FDD835", "CONFIGURATION") { showConfigScreen() }
+        addColorShortcut("#1E88E5", "RECHERCHE") { openSearchAction?.invoke() }
+
+        outerRoot.addView(mainSplit)
+        outerRoot.addView(bottomBar)
+        rootContainer.addView(outerRoot)
 
         initPlayer()
 
@@ -685,27 +789,27 @@ class MainActivity : AppCompatActivity() {
             if (enable) {
                 leftPanel.visibility = View.GONE
                 vDivider.visibility = View.GONE
+                bottomBar.visibility = View.GONE
                 rightPanel.layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
                 )
                 statusBar.visibility = View.GONE
                 activeTitleTv.visibility = View.GONE
-                footer.visibility = View.GONE
+                hintTv.visibility = View.GONE
                 previewFrame.layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
                 )
-                playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             } else {
                 leftPanel.visibility = View.VISIBLE
                 vDivider.visibility = View.VISIBLE
+                bottomBar.visibility = View.VISIBLE
                 rightPanel.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.45f)
                 statusBar.visibility = View.VISIBLE
                 activeTitleTv.visibility = View.VISIBLE
-                footer.visibility = View.VISIBLE
-                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.62f)
+                hintTv.visibility = View.VISIBLE
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
                 lp.setMargins(dp(8), dp(2), dp(8), dp(8))
                 previewFrame.layoutParams = lp
-                playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                 listView.requestFocus()
             }
         }
@@ -725,33 +829,39 @@ class MainActivity : AppCompatActivity() {
 
                     addView(TextView(this@MainActivity).apply {
                         tag = "num"
-                        textSize = 17f
+                        textSize = 16f
                         typeface = Typeface.DEFAULT_BOLD
-                        layoutParams = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT)
+                        layoutParams = LinearLayout.LayoutParams(dp(42), LinearLayout.LayoutParams.WRAP_CONTENT)
                     })
                     addView(ImageView(this@MainActivity).apply {
                         tag = "icon"
                         scaleType = ImageView.ScaleType.FIT_CENTER
-                        layoutParams = LinearLayout.LayoutParams(dp(58), dp(32)).apply { marginEnd = dp(10) }
+                        layoutParams = LinearLayout.LayoutParams(dp(56), dp(30)).apply { marginEnd = dp(10) }
                     })
                     addView(TextView(this@MainActivity).apply {
                         tag = "play"
                         text = "▶ "
-                        textSize = 15f
+                        textSize = 14f
                         setTextColor(Color.parseColor("#FF1744"))
                         visibility = View.GONE
                     })
                     addView(TextView(this@MainActivity).apply {
                         tag = "name"
-                        textSize = 17f
+                        textSize = 16f
                         typeface = Typeface.DEFAULT_BOLD
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                     })
+                    addView(TextView(this@MainActivity).apply {
+                        tag = "fav"
+                        text = " ★"
+                        textSize = 16f
+                        setTextColor(Color.parseColor("#FFD600"))
+                        visibility = View.GONE
+                    })
                 }
 
-                // Force exact height so 15 items fit on screen
                 row.layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, rowHeightPx)
 
                 val isSelected = (pos == selectedListIndex)
@@ -759,9 +869,9 @@ class MainActivity : AppCompatActivity() {
                 val iconIv = row.findViewWithTag<ImageView>("icon")
                 val playTv = row.findViewWithTag<TextView>("play")
                 val nameTv = row.findViewWithTag<TextView>("name")
+                val favTv = row.findViewWithTag<TextView>("fav")
 
-                // Resize icon height dynamically to fit row nicely
-                iconIv.layoutParams = LinearLayout.LayoutParams(dp(60), (rowHeightPx - dp(6)).coerceAtLeast(dp(24))).apply {
+                iconIv.layoutParams = LinearLayout.LayoutParams(dp(58), (rowHeightPx - dp(6)).coerceAtLeast(dp(22))).apply {
                     marginEnd = dp(10)
                 }
 
@@ -771,11 +881,13 @@ class MainActivity : AppCompatActivity() {
                     nameTv.text = cat.name
                     iconIv.visibility = View.GONE
                     playTv.visibility = View.GONE
+                    favTv.visibility = View.GONE
                 } else {
                     val ch = channels[pos]
                     numTv.text = ch.num.toString()
                     nameTv.text = ch.name
                     playTv.visibility = if (ch.id == playingChannelId) View.VISIBLE else View.GONE
+                    favTv.visibility = if (isFavorite(mode, ch.id)) View.VISIBLE else View.GONE
 
                     if (piconsEnabled && ch.icon.isNotBlank()) {
                         iconIv.visibility = View.VISIBLE
@@ -802,12 +914,11 @@ class MainActivity : AppCompatActivity() {
         }
         listView.adapter = adapter
 
-        // Calculate exact row height for 15 visible channels once ListView is laid out
-        listView.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
+        listView.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
             val h = bottom - top
             if (h > 100) {
                 val target = (h - dp(15)) / 15
-                if (target != rowHeightPx && target > dp(24)) {
+                if (target != rowHeightPx && target > dp(22)) {
                     rowHeightPx = target
                     adapter.notifyDataSetChanged()
                 }
@@ -851,6 +962,17 @@ class MainActivity : AppCompatActivity() {
             currentCatIndex = (index + categories.size) % categories.size
             val cat = categories[currentCatIndex]
             groupHeader.text = "<Group [${currentCatIndex + 1}/${categories.size}]>  ${cat.name}"
+
+            if (cat.id == "FAV") {
+                channels.clear()
+                channels.addAll(getFavorites(mode))
+                selectedListIndex = if (channels.isNotEmpty()) 0 else -1
+                adapter.notifyDataSetChanged()
+                listView.setSelection(0)
+                listView.requestFocus()
+                return
+            }
+
             scope.launch(Dispatchers.IO) {
                 val action = when (mode) {
                     "MOVIE" -> "get_vod_streams"
@@ -868,6 +990,48 @@ class MainActivity : AppCompatActivity() {
                     listView.requestFocus()
                 }
             }
+        }
+
+        // SEARCH DIALOG
+        openSearchAction = {
+            val input = EditText(this).apply {
+                hint = "Nom de la chaîne..."
+                inputType = InputType.TYPE_CLASS_TEXT
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Recherche ($mode)")
+                .setView(input)
+                .setPositiveButton("Chercher") { _, _ ->
+                    val q = input.text.toString().trim()
+                    if (q.isNotEmpty()) {
+                        groupHeader.text = "Recherche: \"$q\"..."
+                        showingCategories = false
+                        scope.launch(Dispatchers.IO) {
+                            if (allStreamsCache.isEmpty()) {
+                                val action = when (mode) {
+                                    "MOVIE" -> "get_vod_streams"
+                                    "SERIES" -> "get_series"
+                                    else -> "get_live_streams"
+                                }
+                                val url = "$serverUrl/player_api.php?username=$username&password=$password&action=$action"
+                                allStreamsCache.addAll(fetchChannels(url, mode))
+                            }
+                            val results = allStreamsCache.filter { it.name.contains(q, ignoreCase = true) }
+                                .mapIndexed { idx, ch -> ch.copy(num = idx + 1) }
+                            withContext(Dispatchers.Main) {
+                                channels.clear()
+                                channels.addAll(results)
+                                groupHeader.text = "Recherche \"$q\" [${results.size}]"
+                                selectedListIndex = if (channels.isNotEmpty()) 0 else -1
+                                adapter.notifyDataSetChanged()
+                                listView.setSelection(0)
+                                listView.requestFocus()
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton("Annuler", null)
+                .show()
         }
 
         groupHeader.setOnClickListener {
@@ -893,21 +1057,36 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Long press OK -> Toggle Favorite
+        listView.setOnItemLongClickListener { _, _, pos, _ ->
+            if (!showingCategories && pos in channels.indices) {
+                val ch = channels[pos]
+                val added = toggleFavorite(mode, ch)
+                Toast.makeText(this, if (added) "★ Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
+                adapter.notifyDataSetChanged()
+                true
+            } else false
+        }
+
+        // D-Pad Left -> CATEGORIES | D-Pad Right -> Toggle Favorite
         listView.setOnKeyListener { _, keyCode, event ->
-            if (event.action == KeyEvent.ACTION_DOWN && !showingCategories) {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-                    loadCategoryStreams(currentCatIndex - 1)
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && !showingCategories) {
+                    showCategoriesList()
                     return@setOnKeyListener true
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    loadCategoryStreams(currentCatIndex + 1)
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !showingCategories && selectedListIndex in channels.indices) {
+                    val ch = channels[selectedListIndex]
+                    val added = toggleFavorite(mode, ch)
+                    Toast.makeText(this, if (added) "★ Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
+                    adapter.notifyDataSetChanged()
                     return@setOnKeyListener true
                 }
             }
             false
         }
 
-        // Load Categories
+        // Load Categories (with Favorites at position 0)
         scope.launch(Dispatchers.IO) {
             val action = when (mode) {
                 "MOVIE" -> "get_vod_categories"
@@ -918,15 +1097,30 @@ class MainActivity : AppCompatActivity() {
             val cats = fetchCategories(url)
             withContext(Dispatchers.Main) {
                 categories.clear()
+                categories.add(Category("FAV", "★ FAVORIS"))
                 categories.addAll(cats)
-                if (categories.isEmpty()) {
+                if (cats.isEmpty()) {
                     groupHeader.text = "Erreur connexion serveur"
                     Toast.makeText(this@MainActivity, "Vérifiez vos identifiants Xtream", Toast.LENGTH_LONG).show()
                 } else {
-                    loadCategoryStreams(0)
+                    loadCategoryStreams(1) // Start on first real category
                 }
             }
         }
+    }
+
+    // ==================== REMOTE COLOR KEYS ====================
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (currentScreen in listOf("LIVE", "MOVIE", "SERIES") && !isFullscreen) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_PROG_RED -> { openMediaScreen("MOVIE"); return true }
+                KeyEvent.KEYCODE_PROG_GREEN -> { openMediaScreen("SERIES"); return true }
+                KeyEvent.KEYCODE_PROG_YELLOW -> { showConfigScreen(); return true }
+                KeyEvent.KEYCODE_PROG_BLUE -> { openSearchAction?.invoke(); return true }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     // ==================== XTREAM API & EXOPLAYER ====================
