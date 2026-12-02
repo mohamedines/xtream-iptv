@@ -74,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     private var exitFullscreenAction: (() -> Unit)? = null
     private var showCategoriesInListAction: (() -> Unit)? = null
     private var openSearchAction: (() -> Unit)? = null
+    private var openFavoritesAction: (() -> Unit)? = null
 
     // Clock handler
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -142,7 +143,7 @@ class MainActivity : AppCompatActivity() {
             .apply()
     }
 
-    // ==================== FAVORITES STORAGE ====================
+    // ==================== FAVORITES & HIDDEN CATEGORIES ====================
 
     private fun getFavorites(mode: String): MutableList<Channel> {
         val prefs = getSharedPreferences("xtream_favs", Context.MODE_PRIVATE)
@@ -188,6 +189,23 @@ class MainActivity : AppCompatActivity() {
         }
         saveFavorites(mode, list)
         return added
+    }
+
+    private fun getHiddenCategories(mode: String): MutableSet<String> {
+        val prefs = getSharedPreferences("xtream_hidden_cats", Context.MODE_PRIVATE)
+        return prefs.getStringSet("hidden_$mode", emptySet())?.toMutableSet() ?: mutableSetOf()
+    }
+
+    private fun hideCategory(mode: String, catId: String) {
+        val set = getHiddenCategories(mode)
+        set.add(catId)
+        getSharedPreferences("xtream_hidden_cats", Context.MODE_PRIVATE)
+            .edit().putStringSet("hidden_$mode", set).apply()
+    }
+
+    private fun restoreAllHiddenCategories() {
+        getSharedPreferences("xtream_hidden_cats", Context.MODE_PRIVATE).edit().clear().apply()
+        Toast.makeText(this, "Toutes les catégories ont été restaurées", Toast.LENGTH_SHORT).show()
     }
 
     // ==================== CUSTOM BACKGROUNDS & ICONS ====================
@@ -246,7 +264,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(3), dp(26))
         }
         clockTextView = TextView(this).apply {
-            text = "12:10"
+            text = "14:39"
             setTextColor(Color.WHITE)
             textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
@@ -329,9 +347,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val items = listOf(
-            Triple("TV", "TV/Radio") { openMediaScreen("LIVE") },
-            Triple("MOVIE", "MOVIE") { openMediaScreen("MOVIE") },
-            Triple("SERIES", "SERIES") { openMediaScreen("SERIES") },
+            Triple("TV", "TV EN DIRECT") { openMediaScreen("LIVE") },
+            Triple("MOVIE", "FILMS") { openMediaScreen("MOVIE") },
+            Triple("SERIES", "SÉRIES") { openMediaScreen("SERIES") },
             Triple("CONFIG", "Configuration") { showConfigScreen() }
         )
 
@@ -410,9 +428,9 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val titleTab = TextView(this).apply {
-            text = "Xtream IPTV"
+            text = "FLIXTRA TV — Configuration"
             setTextColor(Color.parseColor("#042A2B"))
-            textSize = 20f
+            textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
@@ -432,7 +450,7 @@ class MainActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(40), dp(70), dp(40), dp(30))
+            setPadding(dp(40), dp(64), dp(40), dp(24))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
             )
@@ -448,7 +466,6 @@ class MainActivity : AppCompatActivity() {
         lateinit var valUser: TextView
         lateinit var valPass: TextView
         lateinit var valPicons: TextView
-        lateinit var valEpg: TextView
 
         fun refreshFields() {
             valServer.text = "<   $serverSlot   >"
@@ -456,7 +473,6 @@ class MainActivity : AppCompatActivity() {
             valUser.text = if (username.isEmpty()) "—" else username
             valPass.text = if (password.isEmpty()) "—" else password
             valPicons.text = if (piconsEnabled) "ON" else "OFF"
-            valEpg.text = if (epgEnabled) "ON" else "OFF"
         }
 
         fun addFormRow(label: String, initialValue: String, onClick: () -> Unit, onLeftRight: ((Int) -> Unit)? = null): Pair<LinearLayout, TextView> {
@@ -466,26 +482,26 @@ class MainActivity : AppCompatActivity() {
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
-                setPadding(dp(24), dp(12), dp(24), dp(12))
-                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+                setPadding(dp(24), dp(10), dp(24), dp(10))
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46))
                 lp.setMargins(0, dp(4), 0, dp(4))
                 layoutParams = lp
             }
             val lbl = TextView(this).apply {
                 text = label
-                textSize = 18f
+                textSize = 17f
                 setTextColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.42f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.44f)
             }
             val valueTv = TextView(this).apply {
                 text = initialValue
-                textSize = 18f
+                textSize = 17f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.58f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.56f)
             }
             row.addView(lbl)
             row.addView(valueTv)
@@ -572,12 +588,9 @@ class MainActivity : AppCompatActivity() {
         })
         valPicons = tvPic
 
-        val (_, tvEpg) = addFormRow("EPG", "ON", {
-            epgEnabled = !epgEnabled; saveServerSlot(); refreshFields()
-        }, {
-            epgEnabled = !epgEnabled; saveServerSlot(); refreshFields()
+        addFormRow("Catégories masquées", "Restaurer tout", {
+            restoreAllHiddenCategories()
         })
-        valEpg = tvEpg
 
         addFormRow("Login", "Appuyez OK", {
             saveServerSlot()
@@ -605,7 +618,7 @@ class MainActivity : AppCompatActivity() {
         rowServer.requestFocus()
     }
 
-    // ==================== 3. MEDIA SCREEN (15 ITEMS, BLACK BG, 16:9 PREVIEW, 4-COLOR BAR, FAVS & SEARCH) ====================
+    // ==================== 3. FLIXTRA TV INTERFACE (EXACT MATCH TO IMAGE) ====================
 
     private fun openMediaScreen(mode: String) {
         if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
@@ -621,88 +634,191 @@ class MainActivity : AppCompatActivity() {
 
         val outerRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#0B1648"), Color.parseColor("#102878"), Color.parseColor("#0C1D60"))
+            )
         }
 
+        // ---------- TOP HEADER BAR ----------
+        val topHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#0A1542"))
+            setPadding(dp(12), dp(6), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48))
+        }
+
+        // FLIXTRA TV Logo Badge
+        val logoBadge = TextView(this).apply {
+            text = "  FLIXTRA TV  "
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1D5BFF"))
+                cornerRadius = dp(6).toFloat()
+            }
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        topHeader.addView(logoBadge)
+
+        // Channel Count Pill
+        val countBadge = TextView(this).apply {
+            text = "0"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1B368A"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#3B64D4"))
+            }
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(12)
+                marginEnd = dp(10)
+            }
+        }
+        topHeader.addView(countBadge)
+
+        // Navigation Tabs (TV EN DIRECT, FILMS, SÉRIES, FAVORIS)
+        fun addNavTab(label: String, isActive: Boolean, onClick: () -> Unit): TextView {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(if (isActive) Color.WHITE else Color.parseColor("#B8C8F0"))
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                isClickable = true
+                if (isActive) {
+                    background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#1A5CFF"))
+                        cornerRadius = dp(6).toFloat()
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(4)
+                }
+                setOnClickListener { onClick() }
+            }
+            topHeader.addView(tv)
+            return tv
+        }
+
+        addNavTab("TV EN DIRECT", mode == "LIVE") { if (mode != "LIVE") openMediaScreen("LIVE") }
+        addNavTab("FILMS", mode == "MOVIE") { if (mode != "MOVIE") openMediaScreen("MOVIE") }
+        addNavTab("SÉRIES", mode == "SERIES") { if (mode != "SERIES") openMediaScreen("SERIES") }
+        addNavTab("FAVORIS", false) { openFavoritesAction?.invoke() }
+
+        // Spacer
+        topHeader.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        })
+
+        // 4 Color Shortcuts in Top Bar (exact match to image)
+        fun addColorPill(colorHex: String, label: String, onClick: () -> Unit) {
+            val pill = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+                setPadding(dp(6), dp(3), dp(8), dp(3))
+                setOnClickListener { onClick() }
+            }
+            val dot = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(colorHex))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(5) }
+            }
+            val tv = TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor("#DCE6FF"))
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            pill.addView(dot)
+            pill.addView(tv)
+            topHeader.addView(pill)
+        }
+
+        addColorPill("#E53935", "Trier / Recherche") { openSearchAction?.invoke() }
+        addColorPill("#43A047", "Catégories") { showCategoriesInListAction?.invoke() }
+        addColorPill("#FDD835", "Favoris") { openFavoritesAction?.invoke() }
+        addColorPill("#1E88E5", "Menu / Listes") { showConfigScreen() }
+
+        // Direct Badge + Clock
+        val directBadge = TextView(this).apply {
+            text = "● Direct"
+            setTextColor(Color.parseColor("#44E878"))
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#12245E"))
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.parseColor("#2A4496"))
+            }
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+            }
+        }
+        topHeader.addView(directBadge)
+
+        clockTextView = TextView(this).apply {
+            text = "14:39"
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        topHeader.addView(clockTextView)
+        clockHandler.post(clockRunnable)
+
+        outerRoot.addView(topHeader)
+
+        // ---------- MAIN SPLIT BODY ----------
         val mainSplit = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.BLACK)
+            setPadding(dp(10), dp(4), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
 
-        // LEFT PANEL (55%): Black Background, 15 rows
-        val leftPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.55f)
-        }
-
-        val groupHeader = TextView(this).apply {
-            text = "<Group [1/1]> Chargement..."
-            setTextColor(Color.parseColor("#00E5FF"))
-            textSize = 19f
-            typeface = Typeface.DEFAULT_BOLD
-            setBackgroundColor(Color.parseColor("#111111"))
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            isClickable = true
-        }
-        leftPanel.addView(groupHeader)
-
-        var rowHeightPx = dp(38)
+        // LEFT PANEL (42%): Exactly 10 Channel Cards Visible
+        var rowHeightPx = dp(52)
         val listView = ListView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            divider = ColorDrawable(Color.parseColor("#2A2A2A"))
-            dividerHeight = dp(1)
-            isVerticalScrollBarEnabled = true
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            setBackgroundColor(Color.TRANSPARENT)
+            divider = ColorDrawable(Color.TRANSPARENT)
+            dividerHeight = dp(4)
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.42f).apply {
+                marginEnd = dp(10)
+            }
         }
-        leftPanel.addView(listView)
+        mainSplit.addView(listView)
 
-        val vDivider = View(this).apply {
-            setBackgroundColor(Color.parseColor("#2A2A2A"))
-            layoutParams = LinearLayout.LayoutParams(dp(1), LinearLayout.LayoutParams.MATCH_PARENT)
-        }
-
-        // RIGHT PANEL (45%): Status bar + Strict 16:9 Preview + Channel Info
+        // RIGHT PANEL (58%): Large Video Preview + 4 EPG Cards
         val rightPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.45f)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.58f)
         }
 
-        val statusBar = createStatusBar()
-        rightPanel.addView(statusBar)
-
-        // Strict 16:9 Preview Box
         val previewFrame = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.BLACK)
-                setStroke(dp(2), Color.parseColor("#888888"))
+                setStroke(dp(1), Color.parseColor("#2C4CB8"))
             }
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
-            lp.setMargins(dp(8), dp(2), dp(8), dp(8))
-            layoutParams = lp
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.63f).apply {
+                bottomMargin = dp(8)
+            }
             isClickable = true
-        }
-
-        // Enforce exact 16:9 height based on actual width
-        previewFrame.addOnLayoutChangeListener { v, left, _, right, _, _, _, _, _ ->
-            if (!isFullscreen) {
-                val w = right - left
-                val targetH = (w * 9) / 16
-                if (w > 100 && v.layoutParams.height != targetH) {
-                    v.post {
-                        val lp = v.layoutParams
-                        lp.height = targetH
-                        v.layoutParams = lp
-                    }
-                }
-            }
         }
 
         playerView = PlayerView(this).apply {
             useController = false
-            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
             )
@@ -710,76 +826,78 @@ class MainActivity : AppCompatActivity() {
         previewFrame.addView(playerView)
         rightPanel.addView(previewFrame)
 
-        val activeTitleTv = TextView(this).apply {
-            text = "Sélectionnez une chaîne"
-            setTextColor(Color.WHITE)
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setPadding(dp(12), dp(6), dp(12), dp(4))
-        }
-        rightPanel.addView(activeTitleTv)
-
-        val hintTv = TextView(this).apply {
-            text = "◄ Catégories   |   ► Favoris ★"
-            setTextColor(Color.parseColor("#888888"))
-            textSize = 13f
-            setPadding(dp(12), dp(2), dp(12), dp(8))
-        }
-        rightPanel.addView(hintTv)
-
-        mainSplit.addView(leftPanel)
-        mainSplit.addView(vDivider)
-        mainSplit.addView(rightPanel)
-
-        // BOTTOM 4-COLOR SHORTCUT BAR
-        val bottomBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#111318"))
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42))
+        // 4 EPG Info Cards matching the reference image
+        val epgContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.37f)
         }
 
-        fun addColorShortcut(colorHex: String, label: String, onClick: () -> Unit) {
-            val btn = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                isFocusable = true
-                isClickable = true
-                setPadding(dp(14), dp(4), dp(14), dp(4))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-            }
-            val dot = View(this).apply {
+        fun createEpgCard(hasProgress: Boolean): Pair<TextView, TextView> {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
                 background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor(colorHex))
+                    setColor(Color.parseColor("#0D1E5E"))
+                    cornerRadius = dp(6).toFloat()
+                    setStroke(dp(1), Color.parseColor("#2847B2"))
                 }
-                layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(8) }
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                    bottomMargin = dp(5)
+                }
             }
-            val tv = TextView(this).apply {
-                text = label
-                setTextColor(Color.WHITE)
-                textSize = 15f
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val titleTv = TextView(this).apply {
+                text = "● Programme non disponible"
+                setTextColor(Color.parseColor("#DCE6FF"))
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val timeTv = TextView(this).apply {
+                text = "--:-- / --:--"
+                setTextColor(Color.parseColor("#A5B8E8"))
+                textSize = 13f
                 typeface = Typeface.DEFAULT_BOLD
             }
-            btn.addView(dot)
-            btn.addView(tv)
-            btn.setOnFocusChangeListener { _, hasFocus ->
-                btn.setBackgroundColor(if (hasFocus) Color.parseColor("#2A3548") else Color.TRANSPARENT)
+            topRow.addView(titleTv)
+            topRow.addView(timeTv)
+            card.addView(topRow)
+
+            if (hasProgress) {
+                val barBg = FrameLayout(this).apply {
+                    setBackgroundColor(Color.parseColor("#1D337A"))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply {
+                        topMargin = dp(5)
+                    }
+                }
+                val barFill = View(this).apply {
+                    setBackgroundColor(Color.parseColor("#3AA0FF"))
+                    layoutParams = FrameLayout.LayoutParams(dp(220), FrameLayout.LayoutParams.MATCH_PARENT)
+                }
+                barBg.addView(barFill)
+                card.addView(barBg)
             }
-            btn.setOnClickListener { onClick() }
-            bottomBar.addView(btn)
+            epgContainer.addView(card)
+            return Pair(titleTv, timeTv)
         }
 
-        addColorShortcut("#E53935", "MOVIE") { openMediaScreen("MOVIE") }
-        addColorShortcut("#43A047", "SERIES") { openMediaScreen("SERIES") }
-        addColorShortcut("#FDD835", "CONFIGURATION") { showConfigScreen() }
-        addColorShortcut("#1E88E5", "RECHERCHE") { openSearchAction?.invoke() }
+        val (epg1Title, epg1Time) = createEpgCard(true)
+        val (epg2Title, epg2Time) = createEpgCard(false)
+        val (epg3Title, _) = createEpgCard(false)
+        val (epg4Title, _) = createEpgCard(false)
 
+        epg3Title.text = "● ◄ Catégories   |   ► Favoris ★"
+        epg4Title.text = "● Dans Catégories : ► Supprimer une catégorie"
+
+        rightPanel.addView(epgContainer)
+        mainSplit.addView(rightPanel)
         outerRoot.addView(mainSplit)
-        outerRoot.addView(bottomBar)
         rootContainer.addView(outerRoot)
 
         initPlayer()
@@ -787,29 +905,27 @@ class MainActivity : AppCompatActivity() {
         fun toggleFullscreen(enable: Boolean) {
             isFullscreen = enable
             if (enable) {
-                leftPanel.visibility = View.GONE
-                vDivider.visibility = View.GONE
-                bottomBar.visibility = View.GONE
+                topHeader.visibility = View.GONE
+                listView.visibility = View.GONE
+                epgContainer.visibility = View.GONE
+                mainSplit.setPadding(0, 0, 0, 0)
                 rightPanel.layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
                 )
-                statusBar.visibility = View.GONE
-                activeTitleTv.visibility = View.GONE
-                hintTv.visibility = View.GONE
                 previewFrame.layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
                 )
+                playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             } else {
-                leftPanel.visibility = View.VISIBLE
-                vDivider.visibility = View.VISIBLE
-                bottomBar.visibility = View.VISIBLE
-                rightPanel.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.45f)
-                statusBar.visibility = View.VISIBLE
-                activeTitleTv.visibility = View.VISIBLE
-                hintTv.visibility = View.VISIBLE
-                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220))
-                lp.setMargins(dp(8), dp(2), dp(8), dp(8))
-                previewFrame.layoutParams = lp
+                topHeader.visibility = View.VISIBLE
+                listView.visibility = View.VISIBLE
+                epgContainer.visibility = View.VISIBLE
+                mainSplit.setPadding(dp(10), dp(4), dp(10), dp(8))
+                rightPanel.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.58f)
+                previewFrame.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.63f).apply {
+                    bottomMargin = dp(8)
+                }
+                playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
                 listView.requestFocus()
             }
         }
@@ -817,6 +933,7 @@ class MainActivity : AppCompatActivity() {
 
         previewFrame.setOnClickListener { toggleFullscreen(!isFullscreen) }
 
+        // ---------- 10-CHANNEL ADAPTER ----------
         val adapter = object : BaseAdapter() {
             override fun getCount(): Int = if (showingCategories) categories.size else channels.size
             override fun getItem(pos: Int): Any = if (showingCategories) categories[pos] else channels[pos]
@@ -825,29 +942,22 @@ class MainActivity : AppCompatActivity() {
                 val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(10), dp(2), dp(10), dp(2))
+                    setPadding(dp(12), dp(4), dp(12), dp(4))
 
                     addView(TextView(this@MainActivity).apply {
                         tag = "num"
-                        textSize = 16f
+                        textSize = 17f
                         typeface = Typeface.DEFAULT_BOLD
-                        layoutParams = LinearLayout.LayoutParams(dp(42), LinearLayout.LayoutParams.WRAP_CONTENT)
+                        layoutParams = LinearLayout.LayoutParams(dp(36), LinearLayout.LayoutParams.WRAP_CONTENT)
                     })
                     addView(ImageView(this@MainActivity).apply {
                         tag = "icon"
                         scaleType = ImageView.ScaleType.FIT_CENTER
-                        layoutParams = LinearLayout.LayoutParams(dp(56), dp(30)).apply { marginEnd = dp(10) }
-                    })
-                    addView(TextView(this@MainActivity).apply {
-                        tag = "play"
-                        text = "▶ "
-                        textSize = 14f
-                        setTextColor(Color.parseColor("#FF1744"))
-                        visibility = View.GONE
+                        layoutParams = LinearLayout.LayoutParams(dp(50), dp(30)).apply { marginEnd = dp(10) }
                     })
                     addView(TextView(this@MainActivity).apply {
                         tag = "name"
-                        textSize = 16f
+                        textSize = 17f
                         typeface = Typeface.DEFAULT_BOLD
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -856,7 +966,7 @@ class MainActivity : AppCompatActivity() {
                     addView(TextView(this@MainActivity).apply {
                         tag = "fav"
                         text = " ★"
-                        textSize = 16f
+                        textSize = 17f
                         setTextColor(Color.parseColor("#FFD600"))
                         visibility = View.GONE
                     })
@@ -867,11 +977,10 @@ class MainActivity : AppCompatActivity() {
                 val isSelected = (pos == selectedListIndex)
                 val numTv = row.findViewWithTag<TextView>("num")
                 val iconIv = row.findViewWithTag<ImageView>("icon")
-                val playTv = row.findViewWithTag<TextView>("play")
                 val nameTv = row.findViewWithTag<TextView>("name")
                 val favTv = row.findViewWithTag<TextView>("fav")
 
-                iconIv.layoutParams = LinearLayout.LayoutParams(dp(58), (rowHeightPx - dp(6)).coerceAtLeast(dp(22))).apply {
+                iconIv.layoutParams = LinearLayout.LayoutParams(dp(52), (rowHeightPx - dp(12)).coerceAtLeast(dp(26))).apply {
                     marginEnd = dp(10)
                 }
 
@@ -880,13 +989,11 @@ class MainActivity : AppCompatActivity() {
                     numTv.text = "${pos + 1}"
                     nameTv.text = cat.name
                     iconIv.visibility = View.GONE
-                    playTv.visibility = View.GONE
                     favTv.visibility = View.GONE
                 } else {
                     val ch = channels[pos]
                     numTv.text = ch.num.toString()
                     nameTv.text = ch.name
-                    playTv.visibility = if (ch.id == playingChannelId) View.VISIBLE else View.GONE
                     favTv.visibility = if (isFavorite(mode, ch.id)) View.VISIBLE else View.GONE
 
                     if (piconsEnabled && ch.icon.isNotBlank()) {
@@ -900,13 +1007,20 @@ class MainActivity : AppCompatActivity() {
                 if (isSelected) {
                     row.background = GradientDrawable(
                         GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(Color.parseColor("#18C900"), Color.parseColor("#00BFE8"))
-                    )
-                    numTv.setTextColor(Color.BLACK)
-                    nameTv.setTextColor(Color.BLACK)
+                        intArrayOf(Color.parseColor("#C2CDD8"), Color.parseColor("#E3EBF2"))
+                    ).apply {
+                        cornerRadius = dp(6).toFloat()
+                        setStroke(dp(1), Color.WHITE)
+                    }
+                    numTv.setTextColor(Color.parseColor("#0D1528"))
+                    nameTv.setTextColor(Color.parseColor("#0D1528"))
                 } else {
-                    row.background = ColorDrawable(Color.BLACK)
-                    numTv.setTextColor(Color.parseColor("#BBBBBB"))
+                    row.background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#102266"))
+                        cornerRadius = dp(6).toFloat()
+                        setStroke(dp(1), Color.parseColor("#2A4AB8"))
+                    }
+                    numTv.setTextColor(Color.parseColor("#B5C8F5"))
                     nameTv.setTextColor(Color.WHITE)
                 }
                 return row
@@ -914,11 +1028,12 @@ class MainActivity : AppCompatActivity() {
         }
         listView.adapter = adapter
 
+        // Force EXACTLY 10 channels visible on screen
         listView.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
             val h = bottom - top
             if (h > 100) {
-                val target = (h - dp(15)) / 15
-                if (target != rowHeightPx && target > dp(22)) {
+                val target = (h - dp(40)) / 10
+                if (target != rowHeightPx && target > dp(28)) {
                     rowHeightPx = target
                     adapter.notifyDataSetChanged()
                 }
@@ -931,7 +1046,16 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             playingChannelId = ch.id
-            activeTitleTv.text = ch.name
+
+            val cal = Calendar.getInstance()
+            val curH = cal.get(Calendar.HOUR_OF_DAY)
+            val nextH = (curH + 1) % 24
+            val nextH2 = (curH + 2) % 24
+            epg1Title.text = "● ${ch.name} — Diffusion en direct"
+            epg1Time.text = String.format("%02d:00 / %02d:00", curH, nextH)
+            epg2Title.text = "● Suite des programmes sur ${ch.name}"
+            epg2Time.text = String.format("%02d:00 / %02d:00", nextH, nextH2)
+
             val streamUrl = when (mode) {
                 "MOVIE" -> "$serverUrl/movie/$username/$password/${ch.id}.${ch.ext}"
                 "SERIES" -> "$serverUrl/series/$username/$password/${ch.id}.${ch.ext}"
@@ -948,7 +1072,7 @@ class MainActivity : AppCompatActivity() {
         fun showCategoriesList() {
             if (categories.isEmpty()) return
             showingCategories = true
-            groupHeader.text = "CATEGORIES [${categories.size}]"
+            countBadge.text = categories.size.toString()
             selectedListIndex = currentCatIndex.coerceIn(0, categories.size - 1)
             adapter.notifyDataSetChanged()
             listView.setSelection(selectedListIndex)
@@ -961,11 +1085,11 @@ class MainActivity : AppCompatActivity() {
             showingCategories = false
             currentCatIndex = (index + categories.size) % categories.size
             val cat = categories[currentCatIndex]
-            groupHeader.text = "<Group [${currentCatIndex + 1}/${categories.size}]>  ${cat.name}"
 
             if (cat.id == "FAV") {
                 channels.clear()
                 channels.addAll(getFavorites(mode))
+                countBadge.text = channels.size.toString()
                 selectedListIndex = if (channels.isNotEmpty()) 0 else -1
                 adapter.notifyDataSetChanged()
                 listView.setSelection(0)
@@ -984,6 +1108,7 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     channels.clear()
                     channels.addAll(list)
+                    countBadge.text = channels.size.toString()
                     selectedListIndex = if (channels.isNotEmpty()) 0 else -1
                     adapter.notifyDataSetChanged()
                     listView.setSelection(0)
@@ -992,7 +1117,31 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // SEARCH DIALOG
+        openFavoritesAction = { loadCategoryStreams(0) }
+
+        fun promptDeleteCategory(pos: Int) {
+            if (pos !in categories.indices) return
+            val cat = categories[pos]
+            if (cat.id == "FAV") {
+                Toast.makeText(this, "Impossible de supprimer les Favoris", Toast.LENGTH_SHORT).show()
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Supprimer la catégorie")
+                .setMessage("Voulez-vous supprimer « ${cat.name} » de la liste ?")
+                .setPositiveButton("Supprimer") { _, _ ->
+                    hideCategory(mode, cat.id)
+                    categories.removeAt(pos)
+                    if (currentCatIndex >= categories.size) currentCatIndex = (categories.size - 1).coerceAtLeast(0)
+                    selectedListIndex = pos.coerceAtMost((categories.size - 1).coerceAtLeast(0))
+                    countBadge.text = categories.size.toString()
+                    adapter.notifyDataSetChanged()
+                    Toast.makeText(this, "Catégorie supprimée", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Annuler", null)
+                .show()
+        }
+
         openSearchAction = {
             val input = EditText(this).apply {
                 hint = "Nom de la chaîne..."
@@ -1004,7 +1153,6 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("Chercher") { _, _ ->
                     val q = input.text.toString().trim()
                     if (q.isNotEmpty()) {
-                        groupHeader.text = "Recherche: \"$q\"..."
                         showingCategories = false
                         scope.launch(Dispatchers.IO) {
                             if (allStreamsCache.isEmpty()) {
@@ -1021,7 +1169,7 @@ class MainActivity : AppCompatActivity() {
                             withContext(Dispatchers.Main) {
                                 channels.clear()
                                 channels.addAll(results)
-                                groupHeader.text = "Recherche \"$q\" [${results.size}]"
+                                countBadge.text = results.size.toString()
                                 selectedListIndex = if (channels.isNotEmpty()) 0 else -1
                                 adapter.notifyDataSetChanged()
                                 listView.setSelection(0)
@@ -1032,11 +1180,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Annuler", null)
                 .show()
-        }
-
-        groupHeader.setOnClickListener {
-            if (showingCategories) loadCategoryStreams(currentCatIndex)
-            else showCategoriesList()
         }
 
         listView.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -1051,15 +1194,18 @@ class MainActivity : AppCompatActivity() {
             selectedListIndex = pos
             if (showingCategories) {
                 loadCategoryStreams(pos)
-            } else {
+            } else if (pos in channels.indices) {
                 adapter.notifyDataSetChanged()
                 playChannel(channels[pos])
             }
         }
 
-        // Long press OK -> Toggle Favorite
+        // Long press OK: Delete Category (if in Categories) OR Toggle Favorite (if in Channels)
         listView.setOnItemLongClickListener { _, _, pos, _ ->
-            if (!showingCategories && pos in channels.indices) {
+            if (showingCategories) {
+                promptDeleteCategory(pos)
+                true
+            } else if (pos in channels.indices) {
                 val ch = channels[pos]
                 val added = toggleFavorite(mode, ch)
                 Toast.makeText(this, if (added) "★ Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
@@ -1068,25 +1214,30 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
-        // D-Pad Left -> CATEGORIES | D-Pad Right -> Toggle Favorite
+        // D-Pad Left -> CATEGORIES | D-Pad Right -> Toggle Favorite OR Delete Category
         listView.setOnKeyListener { _, keyCode, event ->
             if (event.action == KeyEvent.ACTION_DOWN) {
                 if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && !showingCategories) {
                     showCategoriesList()
                     return@setOnKeyListener true
                 }
-                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !showingCategories && selectedListIndex in channels.indices) {
-                    val ch = channels[selectedListIndex]
-                    val added = toggleFavorite(mode, ch)
-                    Toast.makeText(this, if (added) "★ Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
-                    adapter.notifyDataSetChanged()
-                    return@setOnKeyListener true
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (showingCategories && selectedListIndex in categories.indices) {
+                        promptDeleteCategory(selectedListIndex)
+                        return@setOnKeyListener true
+                    } else if (!showingCategories && selectedListIndex in channels.indices) {
+                        val ch = channels[selectedListIndex]
+                        val added = toggleFavorite(mode, ch)
+                        Toast.makeText(this, if (added) "★ Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
+                        adapter.notifyDataSetChanged()
+                        return@setOnKeyListener true
+                    }
                 }
             }
             false
         }
 
-        // Load Categories (with Favorites at position 0)
+        // Load Categories (filtered by deleted categories, with Favorites at index 0)
         scope.launch(Dispatchers.IO) {
             val action = when (mode) {
                 "MOVIE" -> "get_vod_categories"
@@ -1094,16 +1245,16 @@ class MainActivity : AppCompatActivity() {
                 else -> "get_live_categories"
             }
             val url = "$serverUrl/player_api.php?username=$username&password=$password&action=$action"
-            val cats = fetchCategories(url)
+            val hidden = getHiddenCategories(mode)
+            val cats = fetchCategories(url).filter { it.id !in hidden }
             withContext(Dispatchers.Main) {
                 categories.clear()
                 categories.add(Category("FAV", "★ FAVORIS"))
                 categories.addAll(cats)
                 if (cats.isEmpty()) {
-                    groupHeader.text = "Erreur connexion serveur"
                     Toast.makeText(this@MainActivity, "Vérifiez vos identifiants Xtream", Toast.LENGTH_LONG).show()
                 } else {
-                    loadCategoryStreams(1) // Start on first real category
+                    loadCategoryStreams(1)
                 }
             }
         }
@@ -1114,10 +1265,10 @@ class MainActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (currentScreen in listOf("LIVE", "MOVIE", "SERIES") && !isFullscreen) {
             when (keyCode) {
-                KeyEvent.KEYCODE_PROG_RED -> { openMediaScreen("MOVIE"); return true }
-                KeyEvent.KEYCODE_PROG_GREEN -> { openMediaScreen("SERIES"); return true }
-                KeyEvent.KEYCODE_PROG_YELLOW -> { showConfigScreen(); return true }
-                KeyEvent.KEYCODE_PROG_BLUE -> { openSearchAction?.invoke(); return true }
+                KeyEvent.KEYCODE_PROG_RED -> { openSearchAction?.invoke(); return true }
+                KeyEvent.KEYCODE_PROG_GREEN -> { showCategoriesInListAction?.invoke(); return true }
+                KeyEvent.KEYCODE_PROG_YELLOW -> { openFavoritesAction?.invoke(); return true }
+                KeyEvent.KEYCODE_PROG_BLUE -> { showConfigScreen(); return true }
             }
         }
         return super.onKeyDown(keyCode, event)
