@@ -847,3 +847,615 @@ class MainActivity : AppCompatActivity() {
         addColorPill("#43A047", "Catégories") { showCategoriesInListAction?.invoke() }
         addColorPill("#FFE600", "Favoris") { openFavoritesAction?.invoke() }
         addColorPill("#1E88E5", "Config / USB") { showConfigScreen() }
+
+        clockTextView = TextView(this).apply {
+            text = "12:45"
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), 0, 0, 0)
+        }
+        topHeader.addView(clockTextView)
+        clockHandler.post(clockRunnable)
+
+        outerRoot.addView(topHeader)
+
+        // ---------- MAIN SPLIT BODY ----------
+        val mainSplit = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(10), dp(4), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+
+        // LEFT PANEL (44%): Dark Charcoal List + Subtle Dividers (exact match to reference)
+        var rowHeightPx = dp(54)
+        val listView = ListView(this).apply {
+            setBackgroundColor(Color.parseColor("#1D2128"))
+            divider = ColorDrawable(Color.parseColor("#383E4A"))
+            dividerHeight = dp(1)
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.44f).apply {
+                marginEnd = dp(10)
+            }
+        }
+        mainSplit.addView(listView)
+
+        // RIGHT PANEL (56%): Large 16:9 Preview + 4 Dark Info Cards
+        val rightPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.56f)
+        }
+
+        val previewFrame = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.BLACK)
+                setStroke(dp(1), Color.parseColor("#454D59"))
+            }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.63f).apply {
+                bottomMargin = dp(8)
+            }
+            isClickable = true
+        }
+
+        playerView = PlayerView(this).apply {
+            useController = false
+            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        previewFrame.addView(playerView)
+        rightPanel.addView(previewFrame)
+
+        val epgContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.37f)
+        }
+
+        fun createEpgCard(hasProgress: Boolean): Pair<TextView, TextView> {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#222730"))
+                    cornerRadius = dp(6).toFloat()
+                    setStroke(dp(1), Color.parseColor("#383E4A"))
+                }
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                    bottomMargin = dp(5)
+                }
+            }
+            val topRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val titleTv = TextView(this).apply {
+                text = "● Programme non disponible"
+                setTextColor(Color.WHITE)
+                textSize = 14f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val timeTv = TextView(this).apply {
+                text = "--:-- / --:--"
+                setTextColor(Color.parseColor("#FFE600"))
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            topRow.addView(titleTv)
+            topRow.addView(timeTv)
+            card.addView(topRow)
+
+            if (hasProgress) {
+                val barBg = FrameLayout(this).apply {
+                    setBackgroundColor(Color.parseColor("#383E4A"))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply {
+                        topMargin = dp(5)
+                    }
+                }
+                val barFill = View(this).apply {
+                    setBackgroundColor(Color.parseColor("#FFE600"))
+                    layoutParams = FrameLayout.LayoutParams(dp(220), FrameLayout.LayoutParams.MATCH_PARENT)
+                }
+                barBg.addView(barFill)
+                card.addView(barBg)
+            }
+            epgContainer.addView(card)
+            return Pair(titleTv, timeTv)
+        }
+
+        val (epg1Title, epg1Time) = createEpgCard(true)
+        val (epg2Title, epg2Time) = createEpgCard(false)
+        val (epg3Title, _) = createEpgCard(false)
+        val (epg4Title, _) = createEpgCard(false)
+
+        epg3Title.text = "● ◄ Catégories   |   ► Favoris ★"
+        epg4Title.text = "● Dans Catégories : ► Supprimer une catégorie"
+
+        rightPanel.addView(epgContainer)
+        mainSplit.addView(rightPanel)
+        outerRoot.addView(mainSplit)
+        rootContainer.addView(outerRoot)
+
+        initPlayer()
+
+        fun toggleFullscreen(enable: Boolean) {
+            isFullscreen = enable
+            if (enable) {
+                topHeader.visibility = View.GONE
+                listView.visibility = View.GONE
+                epgContainer.visibility = View.GONE
+                mainSplit.setPadding(0, 0, 0, 0)
+                rightPanel.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
+                )
+                previewFrame.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
+                )
+                playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            } else {
+                topHeader.visibility = View.VISIBLE
+                listView.visibility = View.VISIBLE
+                epgContainer.visibility = View.VISIBLE
+                mainSplit.setPadding(dp(10), dp(4), dp(10), dp(8))
+                rightPanel.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.56f)
+                previewFrame.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 0.63f).apply {
+                    bottomMargin = dp(8)
+                }
+                playerView?.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                listView.requestFocus()
+            }
+        }
+        exitFullscreenAction = { toggleFullscreen(false) }
+
+        previewFrame.setOnClickListener { toggleFullscreen(!isFullscreen) }
+
+        // ---------- 10-CHANNEL ADAPTER (DARK CHARCOAL + BRIGHT YELLOW SELECTION + FIXED PICONS) ----------
+        val adapter = object : BaseAdapter() {
+            override fun getCount(): Int = if (showingCategories) categories.size else channels.size
+            override fun getItem(pos: Int): Any = if (showingCategories) categories[pos] else channels[pos]
+            override fun getItemId(pos: Int): Long = pos.toLong()
+            override fun getView(pos: Int, convertView: View?, parent: ViewGroup?): View {
+                val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(2), dp(12), dp(2))
+
+                    addView(TextView(this@MainActivity).apply {
+                        tag = "num"
+                        textSize = 19f
+                        typeface = Typeface.DEFAULT_BOLD
+                        layoutParams = LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT)
+                    })
+                    addView(ImageView(this@MainActivity).apply {
+                        tag = "icon"
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        layoutParams = LinearLayout.LayoutParams(dp(76), dp(40)).apply { marginEnd = dp(10) }
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        tag = "name"
+                        textSize = 21f
+                        typeface = Typeface.DEFAULT_BOLD
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        tag = "fav"
+                        text = " ★"
+                        textSize = 19f
+                        visibility = View.GONE
+                    })
+                }
+
+                row.layoutParams = AbsListView.LayoutParams(AbsListView.LayoutParams.MATCH_PARENT, rowHeightPx)
+
+                val isSelected = (pos == selectedListIndex)
+                val numTv = row.findViewWithTag<TextView>("num")
+                val iconIv = row.findViewWithTag<ImageView>("icon")
+                val nameTv = row.findViewWithTag<TextView>("name")
+                val favTv = row.findViewWithTag<TextView>("fav")
+
+                // Cancel previous image load & clear to avoid mismatched picons
+                iconIv.dispose()
+                iconIv.setImageDrawable(null)
+
+                val iconH = (rowHeightPx - dp(6)).coerceAtLeast(dp(34))
+                iconIv.layoutParams = LinearLayout.LayoutParams(dp(76), iconH).apply {
+                    marginEnd = dp(10)
+                }
+
+                if (showingCategories) {
+                    val cat = categories[pos]
+                    numTv.text = "${pos + 1}"
+                    nameTv.text = cat.name
+                    iconIv.visibility = View.GONE
+                    favTv.visibility = View.GONE
+                } else {
+                    val ch = channels[pos]
+                    numTv.text = ch.num.toString()
+                    nameTv.text = ch.name
+                    favTv.visibility = if (isFavorite(mode, ch.id)) View.VISIBLE else View.GONE
+
+                    val cleanIconUrl = ch.icon.trim().replace(" ", "%20")
+                    if (piconsEnabled && cleanIconUrl.startsWith("http", ignoreCase = true)) {
+                        iconIv.visibility = View.VISIBLE
+                        iconIv.load(cleanIconUrl, piconLoader) {
+                            crossfade(false)
+                            placeholder(ColorDrawable(Color.TRANSPARENT))
+                            error(ColorDrawable(Color.TRANSPARENT))
+                            fallback(ColorDrawable(Color.TRANSPARENT))
+                        }
+                    } else {
+                        iconIv.visibility = View.INVISIBLE
+                    }
+                }
+
+                if (isSelected) {
+                    row.setBackgroundColor(Color.parseColor("#FFE600"))
+                    numTv.setTextColor(Color.parseColor("#111111"))
+                    nameTv.setTextColor(Color.parseColor("#111111"))
+                    favTv.setTextColor(Color.parseColor("#111111"))
+                } else {
+                    row.setBackgroundColor(Color.parseColor("#222730"))
+                    numTv.setTextColor(Color.parseColor("#D0D4DC"))
+                    nameTv.setTextColor(Color.WHITE)
+                    favTv.setTextColor(Color.parseColor("#FFE600"))
+                }
+                return row
+            }
+        }
+        listView.adapter = adapter
+
+        listView.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val h = bottom - top
+            if (h > 100) {
+                val target = (h - dp(10)) / 10
+                if (target != rowHeightPx && target > dp(32)) {
+                    rowHeightPx = target
+                    adapter.notifyDataSetChanged()
+                }
+            }
+        }
+
+        fun playChannel(ch: Channel) {
+            if (playingChannelId == ch.id && !isFullscreen) {
+                toggleFullscreen(true)
+                return
+            }
+            playingChannelId = ch.id
+
+            val cal = Calendar.getInstance()
+            val curH = cal.get(Calendar.HOUR_OF_DAY)
+            val nextH = (curH + 1) % 24
+            val nextH2 = (curH + 2) % 24
+            epg1Title.text = "● ${ch.name} — Diffusion en direct"
+            epg1Time.text = String.format("%02d:00 / %02d:00", curH, nextH)
+            epg2Title.text = "● Suite des programmes sur ${ch.name}"
+            epg2Time.text = String.format("%02d:00 / %02d:00", nextH, nextH2)
+
+            val streamUrl = if (ch.directUrl.isNotBlank()) {
+                ch.directUrl
+            } else {
+                when (mode) {
+                    "MOVIE" -> "$serverUrl/movie/$username/$password/${ch.id}.${ch.ext}"
+                    "SERIES" -> "$serverUrl/series/$username/$password/${ch.id}.${ch.ext}"
+                    else -> "$serverUrl/live/$username/$password/${ch.id}.ts"
+                }
+            }
+            exoPlayer?.apply {
+                setMediaItem(MediaItem.fromUri(streamUrl))
+                prepare()
+                playWhenReady = true
+            }
+            adapter.notifyDataSetChanged()
+        }
+
+        fun showCategoriesList() {
+            if (categories.isEmpty()) return
+            showingCategories = true
+            countBadge.text = categories.size.toString()
+            selectedListIndex = currentCatIndex.coerceIn(0, categories.size - 1)
+            adapter.notifyDataSetChanged()
+            listView.setSelection(selectedListIndex)
+            listView.requestFocus()
+        }
+        showCategoriesInListAction = { showCategoriesList() }
+
+        fun loadCategoryStreams(index: Int) {
+            if (categories.isEmpty()) return
+            showingCategories = false
+            currentCatIndex = (index + categories.size) % categories.size
+            val cat = categories[currentCatIndex]
+
+            if (cat.id == "FAV") {
+                channels.clear()
+                channels.addAll(getFavorites(mode))
+                countBadge.text = channels.size.toString()
+                selectedListIndex = if (channels.isNotEmpty()) 0 else -1
+                adapter.notifyDataSetChanged()
+                listView.setSelection(0)
+                listView.requestFocus()
+                return
+            }
+
+            if (mode == "M3U") {
+                channels.clear()
+                channels.addAll(m3uGroups[cat.name] ?: emptyList())
+                countBadge.text = channels.size.toString()
+                selectedListIndex = if (channels.isNotEmpty()) 0 else -1
+                adapter.notifyDataSetChanged()
+                listView.setSelection(0)
+                listView.requestFocus()
+                return
+            }
+
+            channels.clear()
+            adapter.notifyDataSetChanged()
+
+            scope.launch(Dispatchers.IO) {
+                val action = when (mode) {
+                    "MOVIE" -> "get_vod_streams"
+                    "SERIES" -> "get_series"
+                    else -> "get_live_streams"
+                }
+                val url = "$serverUrl/player_api.php?username=$username&password=$password&action=$action&category_id=${cat.id}"
+                val list = fetchChannels(url, mode)
+                withContext(Dispatchers.Main) {
+                    channels.clear()
+                    channels.addAll(list)
+                    countBadge.text = channels.size.toString()
+                    selectedListIndex = if (channels.isNotEmpty()) 0 else -1
+                    adapter.notifyDataSetChanged()
+                    listView.setSelection(0)
+                    listView.requestFocus()
+                }
+            }
+        }
+
+        openFavoritesAction = { loadCategoryStreams(0) }
+
+        fun promptDeleteCategory(pos: Int) {
+            if (pos !in categories.indices) return
+            val cat = categories[pos]
+            if (cat.id == "FAV") {
+                Toast.makeText(this, "Impossible de supprimer les Favoris", Toast.LENGTH_SHORT).show()
+                return
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Supprimer la catégorie")
+                .setMessage("Voulez-vous supprimer « ${cat.name} » de la liste ?")
+                .setPositiveButton("Supprimer") { _, _ ->
+                    hideCategory(mode, cat.id)
+                    categories.removeAt(pos)
+                    if (currentCatIndex >= categories.size) currentCatIndex = (categories.size - 1).coerceAtLeast(0)
+                    selectedListIndex = pos.coerceAtMost((categories.size - 1).coerceAtLeast(0))
+                    countBadge.text = categories.size.toString()
+                    adapter.notifyDataSetChanged()
+                    Toast.makeText(this, "Catégorie supprimée", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Annuler", null)
+                .show()
+        }
+
+        openSearchAction = {
+            val input = EditText(this).apply {
+                hint = "Nom de la chaîne..."
+                inputType = InputType.TYPE_CLASS_TEXT
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Recherche ($mode)")
+                .setView(input)
+                .setPositiveButton("Chercher") { _, _ ->
+                    val q = input.text.toString().trim()
+                    if (q.isNotEmpty()) {
+                        showingCategories = false
+                        scope.launch(Dispatchers.IO) {
+                            if (allStreamsCache.isEmpty()) {
+                                if (mode == "M3U") {
+                                    m3uGroups.values.forEach { allStreamsCache.addAll(it) }
+                                } else {
+                                    val action = when (mode) {
+                                        "MOVIE" -> "get_vod_streams"
+                                        "SERIES" -> "get_series"
+                                        else -> "get_live_streams"
+                                    }
+                                    val url = "$serverUrl/player_api.php?username=$username&password=$password&action=$action"
+                                    allStreamsCache.addAll(fetchChannels(url, mode))
+                                }
+                            }
+                            val results = allStreamsCache.filter { it.name.contains(q, ignoreCase = true) }
+                                .mapIndexed { idx, ch -> ch.copy(num = idx + 1) }
+                            withContext(Dispatchers.Main) {
+                                channels.clear()
+                                channels.addAll(results)
+                                countBadge.text = results.size.toString()
+                                selectedListIndex = if (channels.isNotEmpty()) 0 else -1
+                                adapter.notifyDataSetChanged()
+                                listView.setSelection(0)
+                                listView.requestFocus()
+                            }
+                        }
+                    }
+                }
+                .setNegativeButton("Annuler", null)
+                .show()
+        }
+
+        listView.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                selectedListIndex = pos
+                adapter.notifyDataSetChanged()
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+
+        listView.setOnItemClickListener { _, _, pos, _ ->
+            selectedListIndex = pos
+            if (showingCategories) {
+                loadCategoryStreams(pos)
+            } else if (pos in channels.indices) {
+                adapter.notifyDataSetChanged()
+                playChannel(channels[pos])
+            }
+        }
+
+        listView.setOnItemLongClickListener { _, _, pos, _ ->
+            if (showingCategories) {
+                promptDeleteCategory(pos)
+                true
+            } else if (pos in channels.indices) {
+                val ch = channels[pos]
+                val added = toggleFavorite(mode, ch)
+                Toast.makeText(this, if (added) "★ Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
+                adapter.notifyDataSetChanged()
+                true
+            } else false
+        }
+
+        listView.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && !showingCategories) {
+                    showCategoriesList()
+                    return@setOnKeyListener true
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (showingCategories && selectedListIndex in categories.indices) {
+                        promptDeleteCategory(selectedListIndex)
+                        return@setOnKeyListener true
+                    } else if (!showingCategories && selectedListIndex in channels.indices) {
+                        val ch = channels[selectedListIndex]
+                        val added = toggleFavorite(mode, ch)
+                        Toast.makeText(this, if (added) "★ Ajouté aux favoris" else "Retiré des favoris", Toast.LENGTH_SHORT).show()
+                        adapter.notifyDataSetChanged()
+                        return@setOnKeyListener true
+                    }
+                }
+            }
+            false
+        }
+
+        if (mode == "M3U") {
+            categories.clear()
+            categories.add(Category("FAV", "★ FAVORIS"))
+            m3uGroups.keys.forEachIndexed { idx, gName ->
+                categories.add(Category("m3u_cat_$idx", gName))
+            }
+            if (categories.size > 1) loadCategoryStreams(1)
+        } else {
+            scope.launch(Dispatchers.IO) {
+                val action = when (mode) {
+                    "MOVIE" -> "get_vod_categories"
+                    "SERIES" -> "get_series_categories"
+                    else -> "get_live_categories"
+                }
+                val url = "$serverUrl/player_api.php?username=$username&password=$password&action=$action"
+                val hidden = getHiddenCategories(mode)
+                val cats = fetchCategories(url).filter { it.id !in hidden }
+                withContext(Dispatchers.Main) {
+                    categories.clear()
+                    categories.add(Category("FAV", "★ FAVORIS"))
+                    categories.addAll(cats)
+                    if (cats.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "Vérifiez vos identifiants Xtream", Toast.LENGTH_LONG).show()
+                    } else {
+                        loadCategoryStreams(1)
+                    }
+                }
+            }
+        }
+    }
+
+    // ==================== REMOTE COLOR KEYS ====================
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (currentScreen in listOf("LIVE", "MOVIE", "SERIES", "M3U") && !isFullscreen) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_PROG_RED -> { openSearchAction?.invoke(); return true }
+                KeyEvent.KEYCODE_PROG_GREEN -> { showCategoriesInListAction?.invoke(); return true }
+                KeyEvent.KEYCODE_PROG_YELLOW -> { openFavoritesAction?.invoke(); return true }
+                KeyEvent.KEYCODE_PROG_BLUE -> { showConfigScreen(); return true }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    // ==================== XTREAM API & EXOPLAYER ====================
+
+    private fun initPlayer() {
+        releasePlayer()
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(20000)
+            .setUserAgent(USER_AGENT)
+
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        exoPlayer = ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setAudioAttributes(audioAttributes, true)
+            .build()
+
+        playerView?.player = exoPlayer
+    }
+
+    private fun releasePlayer() {
+        exoPlayer?.release()
+        exoPlayer = null
+    }
+
+    private fun fetchCategories(url: String): List<Category> {
+        return try {
+            val req = Request.Builder().url(url).build()
+            val body = http.newCall(req).execute().body?.string() ?: return emptyList()
+            val arr = JSONArray(body)
+            List(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                Category(obj.optString("category_id"), obj.optString("category_name"))
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchChannels(url: String, mode: String): List<Channel> {
+        return try {
+            val req = Request.Builder().url(url).build()
+            val body = http.newCall(req).execute().body?.string() ?: return emptyList()
+            val arr = JSONArray(body)
+            List(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                val id = if (mode == "SERIES") obj.optString("series_id") else obj.optString("stream_id")
+                val icon = if (mode == "SERIES") obj.optString("cover") else obj.optString("stream_icon")
+                val ext = obj.optString("container_extension", "ts")
+                Channel(i + 1, id, obj.optString("name"), icon, ext)
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (isFullscreen) {
+            exitFullscreenAction?.invoke()
+        } else if (currentScreen in listOf("LIVE", "MOVIE", "SERIES", "M3U") && !showingCategories && categories.isNotEmpty()) {
+            showCategoriesInListAction?.invoke()
+        } else if (currentScreen != "HOME") {
+            showHomeScreen()
+        } else {
+            super.onBackPressed()
+        }
+    }
+}
