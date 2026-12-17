@@ -36,6 +36,7 @@ import androidx.media3.ui.PlayerView
 import coil.ImageLoader
 import coil.dispose
 import coil.load
+import coil.request.CachePolicy
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -154,8 +155,12 @@ class MainActivity : AppCompatActivity() {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         )
 
+        // Persistent Picons ImageLoader (Memory + Disk Cache, ignores server no-cache headers)
         piconLoader = ImageLoader.Builder(this)
             .okHttpClient(http)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .respectCacheHeaders(false)
             .crossfade(false)
             .build()
 
@@ -408,7 +413,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(4), dp(12), dp(4))
         }
         dateTextView = TextView(this).apply {
-            text = "Mercredi\n16/12/2026"
+            text = "Jeudi\n17/12/2026"
             setTextColor(Color.parseColor("#CCCCCC"))
             textSize = 11f
             gravity = Gravity.CENTER
@@ -794,7 +799,7 @@ class MainActivity : AppCompatActivity() {
         rowServer.requestFocus()
     }
 
-    // ==================== 3. MEDIA SCREEN (15 CHANNELS + PRO IPTV FEATURES) ====================
+    // ==================== 3. MEDIA SCREEN (15 CHANNELS + PERSISTENT PICONS) ====================
 
     private fun openMediaScreen(mode: String) {
         if (mode != "M3U" && (serverUrl.isBlank() || username.isBlank() || password.isBlank())) {
@@ -1153,7 +1158,7 @@ class MainActivity : AppCompatActivity() {
             if (isFullscreen) toggleOsdAction?.invoke() else toggleFullscreen(true)
         }
 
-        // ---------- 15-CHANNEL ADAPTER ----------
+        // ---------- 15-CHANNEL ADAPTER WITH PERSISTENT PICONS ----------
         val adapter = object : BaseAdapter() {
             override fun getCount(): Int = if (showingCategories) categories.size else channels.size
             override fun getItem(pos: Int): Any = if (showingCategories) categories[pos] else channels[pos]
@@ -1199,12 +1204,11 @@ class MainActivity : AppCompatActivity() {
                 val nameTv = row.findViewWithTag<TextView>("name")
                 val favTv = row.findViewWithTag<TextView>("fav")
 
-                iconIv.dispose()
-                iconIv.setImageDrawable(null)
-
                 val iconH = (rowHeightPx - dp(6)).coerceAtLeast(dp(22))
-                iconIv.layoutParams = LinearLayout.LayoutParams(dp(54), iconH).apply {
-                    marginEnd = dp(8)
+                if (iconIv.layoutParams.height != iconH) {
+                    iconIv.layoutParams = LinearLayout.LayoutParams(dp(54), iconH).apply {
+                        marginEnd = dp(8)
+                    }
                 }
 
                 if (showingCategories) {
@@ -1212,6 +1216,7 @@ class MainActivity : AppCompatActivity() {
                     numTv.text = "${pos + 1}"
                     nameTv.text = cat.name
                     iconIv.visibility = View.GONE
+                    iconIv.contentDescription = null
                     favTv.visibility = View.GONE
                 } else {
                     val ch = channels[pos]
@@ -1222,13 +1227,18 @@ class MainActivity : AppCompatActivity() {
                     val cleanIconUrl = ch.icon.trim().replace(" ", "%20")
                     if (piconsEnabled && cleanIconUrl.startsWith("http", ignoreCase = true)) {
                         iconIv.visibility = View.VISIBLE
-                        iconIv.load(cleanIconUrl, piconLoader) {
-                            crossfade(false)
-                            placeholder(ColorDrawable(Color.TRANSPARENT))
-                            error(ColorDrawable(Color.TRANSPARENT))
-                            fallback(ColorDrawable(Color.TRANSPARENT))
+                        if (iconIv.contentDescription != cleanIconUrl || iconIv.drawable == null) {
+                            iconIv.contentDescription = cleanIconUrl
+                            iconIv.load(cleanIconUrl, piconLoader) {
+                                memoryCacheKey(cleanIconUrl)
+                                diskCacheKey(cleanIconUrl)
+                                crossfade(false)
+                            }
                         }
                     } else {
+                        iconIv.dispose()
+                        iconIv.setImageDrawable(null)
+                        iconIv.contentDescription = null
                         iconIv.visibility = View.INVISIBLE
                     }
                 }
